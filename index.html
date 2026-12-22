@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Feliz Natal</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #070812;
+      overflow: hidden;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+    }
+    canvas { display: block; }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const TAU = Math.PI * 2;
+
+    let W, H;
+    function resize() {
+      W = canvas.width = window.innerWidth;
+      H = canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    const rand = (min, max) => min + Math.random() * (max - min);
+    const clamp = (v, min = 0, max = 1) => Math.max(min, Math.min(max, v));
+    const easeOutCubic = t => 1 - Math.pow(1 - t, 3);
+
+    // Estrelas cintilantes
+    const stars = Array.from({ length: 90 }, () => ({
+      x: Math.random(),
+      y: Math.random() * 0.65,
+      r: rand(0.4, 1.5),
+      p: rand(0, TAU),
+      s: rand(0.5, 2)
+    }));
+
+    // Neve caindo
+    const snow = Array.from({ length: 140 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      r: rand(0.6, 2.6),
+      vy: rand(14, 42),
+      p: rand(0, TAU)
+    }));
+
+    // Folhagem em 3D (coordenadas cilíndricas para girar)
+    const leaves = Array.from({ length: 1800 }, () => {
+      const t = Math.pow(Math.random(), 0.72); // 0 = topo, 1 = base
+      const tier = Math.sin(t * Math.PI * 10) * 0.08 * t;
+      const rNorm = Math.sqrt(Math.random()) * (t + tier);
+      const angle = rand(0, TAU);
+      const shade = rand(0.55, 1.2);
+      return {
+        type: 'leaf',
+        t,
+        rNorm,
+        angle,
+        size: rand(2.6, 5.8),
+        r: Math.floor(14 * shade),
+        g: Math.floor(rand(72, 132) * shade),
+        b: Math.floor(24 * shade)
+      };
+    });
+
+    // Luzes coloridas em 3D na superfície do cone
+    const lightColors = ['#ffeb3b', '#ff3b30', '#4cd964', '#ff9500', '#5ac8fa', '#ffffff'];
+    const lights = Array.from({ length: 150 }, () => {
+      const t = rand(0.05, 0.98);
+      const rNorm = rand(0.86, 1.03) * t;
+      const angle = rand(0, TAU);
+      return {
+        type: 'light',
+        t,
+        rNorm,
+        angle,
+        size: rand(2.0, 3.8),
+        color: lightColors[Math.floor(Math.random() * lightColors.length)],
+        phase: rand(0, TAU),
+        speed: rand(1.8, 4.5)
+      };
+    });
+
+    // Fita vermelha em espiral 3D (pontos que giram junto com a árvore)
+    const ribbonTurns = 3.6;
+    const ribbonPoints = Array.from({ length: 340 }, (_, i) => {
+      const p = i / 339;
+      return {
+        type: 'ribbon',
+        p,
+        t: p * 0.96 + 0.02,
+        rNorm: (p * 0.96 + 0.02) * 1.06,
+        angle: p * ribbonTurns * TAU,
+        width: 4.5 + p * 9.5
+      };
+    });
+
+    // Presentes embaixo da árvore (girando em 3D ao redor do pé)
+    const giftConfigs = [
+      { angle: 0.2,  rNorm: 0.42, w: 34, h: 28, box: '#d62828', top: '#f04e4e', ribbon: '#ffd166' },
+      { angle: 1.15, rNorm: 0.56, w: 28, h: 22, box: '#1d4ed8', top: '#3b82f6', ribbon: '#f8fafc' },
+      { angle: 2.05, rNorm: 0.46, w: 38, h: 30, box: '#15803d', top: '#22c55e', ribbon: '#ef4444' },
+      { angle: 2.95, rNorm: 0.58, w: 26, h: 34, box: '#f59e0b', top: '#fbbf24', ribbon: '#dc2626' },
+      { angle: 3.9,  rNorm: 0.44, w: 32, h: 24, box: '#7e22ce', top: '#a855f7', ribbon: '#fde047' },
+      { angle: 4.85, rNorm: 0.55, w: 30, h: 26, box: '#be123c', top: '#f43f5e', ribbon: '#fef08a' },
+      { angle: 5.65, rNorm: 0.40, w: 24, h: 20, box: '#0f766e', top: '#14b8a6', ribbon: '#fbbf24' }
+    ];
+
+    function drawBackground(time) {
+      const grad = ctx.createRadialGradient(
+        W * 0.5, H * 0.52, 10,
+        W * 0.5, H * 0.52, Math.max(W, H) * 0.68
+      );
+      grad.addColorStop(0, '#221734');
+      grad.addColorStop(0.52, '#0e0c1a');
+      grad.addColorStop(1, '#04050b');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, H);
+
+      const groundGrad = ctx.createRadialGradient(
+        W * 0.5, H * 0.87, 8,
+        W * 0.5, H * 0.87, Math.min(W, H) * 0.34
+      );
+      groundGrad.addColorStop(0, 'rgba(255, 200, 110, 0.18)');
+      groundGrad.addColorStop(1, 'rgba(255, 200, 110, 0)');
+      ctx.fillStyle = groundGrad;
+      ctx.fillRect(0, H * 0.6, W, H * 0.4);
+
+      for (const s of stars) {
+        const alpha = 0.3 + 0.7 * Math.abs(Math.sin(time * s.s + s.p));
+        ctx.fillStyle = `rgba(255, 248, 225, ${alpha})`;
+        ctx.beginPath();
+        ctx.arc(s.x * W, s.y * H, s.r, 0, TAU);
+        ctx.fill();
+      }
+    }
+
+    function drawSnow(dt, time) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
+      for (const f of snow) {
+        f.y += (f.vy * dt) / H;
+        f.x += (Math.sin(time + f.p) * 8 * dt) / W;
+        if (f.y > 1.02) {
+          f.y = -0.02;
+          f.x = Math.random();
+        }
+        ctx.beginPath();
+        ctx.arc(f.x * W, f.y * H, f.r, 0, TAU);
+        ctx.fill();
+      }
+    }
+
+    function drawTrunk(cx, baseY, treeH, alpha) {
+      if (alpha <= 0) return;
+      const trunkW = treeH * 0.1;
+      const trunkH = treeH * 0.14;
+
+      ctx.save();
+      ctx.globalAlpha = easeOutCubic(alpha);
+
+      const shadow = ctx.createRadialGradient(
+        cx, baseY + trunkH * 0.95, 4,
+        cx, baseY + trunkH * 0.95, trunkW * 1.9
+      );
+      shadow.addColorStop(0, 'rgba(0, 0, 0, 0.55)');
+      shadow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = shadow;
+      ctx.beginPath();
+      ctx.ellipse(cx, baseY + trunkH * 0.95, trunkW * 1.9, trunkW * 0.45, 0, 0, TAU);
+      ctx.fill();
+
+      const trunkGrad = ctx.createLinearGradient(cx - trunkW * 0.5, 0, cx + trunkW * 0.5, 0);
+      trunkGrad.addColorStop(0, '#3e2314');
+      trunkGrad.addColorStop(0.35, '#6f4126');
+      trunkGrad.addColorStop(0.7, '#5a331d');
+      trunkGrad.addColorStop(1, '#2f1a0f');
+
+      ctx.fillStyle = trunkGrad;
+      ctx.fillRect(cx - trunkW * 0.5, baseY - 6, trunkW, trunkH + 6);
+
+      ctx.beginPath();
+      ctx.ellipse(cx, baseY + trunkH, trunkW * 0.5, trunkW * 0.14, 0, 0, TAU);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    function drawGift(x, y, gift, scale, alpha, depth) {
+      if (alpha <= 0) return;
+      const w = gift.w * scale;
+      const h = gift.h * scale;
+      const lidH = h * 0.28;
+
+      ctx.save();
+      ctx.globalAlpha = easeOutCubic(alpha) * (0.65 + depth * 0.35);
+      ctx.translate(x, y);
+
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
+      ctx.beginPath();
+      ctx.ellipse(0, h * 0.5, w * 0.62, h * 0.16, 0, 0, TAU);
+      ctx.fill();
+
+      ctx.fillStyle = gift.box;
+      ctx.fillRect(-w * 0.5, -h * 0.5, w, h);
+
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
+      ctx.fillRect(w * 0.15, -h * 0.5, w * 0.35, h);
+
+      ctx.fillStyle = gift.ribbon;
+      ctx.fillRect(-w * 0.1, -h * 0.5, w * 0.2, h);
+
+      ctx.fillStyle = gift.top;
+      ctx.fillRect(-w * 0.55, -h * 0.5 - lidH * 0.4, w * 1.1, lidH);
+
+      ctx.fillStyle = gift.ribbon;
+      ctx.fillRect(-w * 0.11, -h * 0.5 - lidH * 0.4, w * 0.22, lidH);
+
+      ctx.beginPath();
+      ctx.ellipse(-w * 0.18, -h * 0.5 - lidH * 0.65, w * 0.18, lidH * 0.42, -0.35, 0, TAU);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(w * 0.18, -h * 0.5 - lidH * 0.65, w * 0.18, lidH * 0.42, 0.35, 0, TAU);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    function drawBow(cx, cy, size, progress) {
+      if (progress <= 0) return;
+      const alpha = easeOutCubic(progress);
+      const scale = 0.65 + 0.35 * alpha;
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(scale, scale);
+      ctx.globalAlpha = alpha;
+
+      const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, size * 2.4);
+      glow.addColorStop(0, 'rgba(255, 65, 65, 0.75)');
+      glow.addColorStop(1, 'rgba(255, 0, 0, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, size * 2.4, 0, TAU);
+      ctx.fill();
+
+      ctx.fillStyle = '#c81d25';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-size * 0.68, size * 1.38);
+      ctx.lineTo(-size * 0.28, size * 1.15);
+      ctx.lineTo(0, size * 0.25);
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(size * 0.68, size * 1.38);
+      ctx.lineTo(size * 0.28, size * 1.15);
+      ctx.lineTo(0, size * 0.25);
+      ctx.fill();
+
+      ctx.fillStyle = '#e02424';
+      ctx.beginPath();
+      ctx.ellipse(-size * 0.72, -size * 0.14, size * 0.78, size * 0.44, -0.35, 0, TAU);
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.ellipse(size * 0.72, -size * 0.14, size * 0.78, size * 0.44, 0.35, 0, TAU);
+      ctx.fill();
+
+      ctx.fillStyle = '#ff4d4d';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, size * 0.28, size * 0.32, 0, 0, TAU);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    // "Feliz" do lado esquerdo e "Natal" do lado direito em fontes maiores
+    function drawGreeting(cx, topY, treeH, maxHalfW, progress, time) {
+      if (progress <= 0) return;
+      const alpha = easeOutCubic(progress);
+      const fontSize = Math.max(64, Math.min(W * 0.115, treeH * 0.26));
+      const gap = Math.max(32, W * 0.035);
+      const leftX = cx - maxHalfW - gap;
+      const rightX = cx + maxHalfW + gap;
+      const midY = topY + treeH * 0.48;
+      const pulse = 22 + 10 * Math.sin(time * 2.5);
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.font = `bold ${fontSize}px Georgia, "Times New Roman", serif`;
+      ctx.textBaseline = 'middle';
+
+      const textGrad = ctx.createLinearGradient(0, midY - fontSize * 0.6, 0, midY + fontSize * 0.6);
+      textGrad.addColorStop(0, '#fff7cc');
+      textGrad.addColorStop(0.5, '#ffd166');
+      textGrad.addColorStop(1, '#e69500');
+
+      ctx.shadowColor = 'rgba(255, 200, 80, 0.85)';
+      ctx.shadowBlur = pulse;
+      ctx.fillStyle = textGrad;
+
+      // "Feliz" à esquerda
+      ctx.textAlign = 'right';
+      ctx.fillText('Feliz', leftX, midY);
+
+      // "Natal" à direita
+      ctx.textAlign = 'left';
+      ctx.fillText('Natal', rightX, midY);
+
+      ctx.restore();
+    }
+
+    // Assinatura embaixo em letras brancas com símbolo de marca registrada (®)
+    function drawSignature(cx, progress) {
+      if (progress <= 0) return;
+      const alpha = easeOutCubic(progress);
+      const fontSize = Math.max(18, Math.min(W * 0.024, 28));
+      const y = H - Math.max(28, H * 0.045);
+
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.92;
+      ctx.font = `600 ${fontSize}px "Segoe UI", Arial, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffffff';
+      ctx.shadowColor = 'rgba(255, 255, 255, 0.35)';
+      ctx.shadowBlur = 8;
+      ctx.fillText('Edvan Palhano ®', cx, y);
+      ctx.restore();
+    }
+
+    let startTime = null;
+    let lastTime = 0;
+
+    function animate(ts) {
+      if (!startTime) startTime = ts;
+      const elapsed = (ts - startTime) / 1000;
+      const dt = Math.min((ts - lastTime) / 1000, 0.05) || 0.016;
+      lastTime = ts;
+
+      drawBackground(elapsed);
+
+      const cx = W * 0.5;
+      const treeH = Math.min(H * 0.62, 480);
+      const topY = H * 0.14;
+      const baseY = topY + treeH;
+      const maxHalfW = treeH * 0.42;
+
+      // Velocidade de rotação 3D da árvore
+      const rot = elapsed * 2.0;
+
+      // Progresso da construção de baixo para cima (0s -> 4.8s)
+      const buildProgress = clamp(elapsed / 4.8);
+      const currentTopT = 1 - buildProgress;
+      const fadeBand = 0.12;
+
+      // Progresso da fita vermelha se desenrolando (7.2s -> 13.0s)
+      const ribbonProgress = clamp((elapsed - 7.2) / 5.8);
+
+      // Surgimento suave do pé e dos presentes
+      const baseAlpha = clamp(elapsed / 1.2);
+      const groundY = baseY + treeH * 0.12;
+
+      const backGifts = [];
+      const frontGifts = [];
+      for (const g of giftConfigs) {
+        const a = g.angle + rot;
+        const x = cx + Math.sin(a) * g.rNorm * maxHalfW * 1.45;
+        const z = Math.cos(a) * g.rNorm;
+        const y = groundY + z * 28 - g.h * 0.2;
+        const item = { x, y, z, g };
+        if (z < 0) backGifts.push(item);
+        else frontGifts.push(item);
+      }
+
+      backGifts.sort((a, b) => a.z - b.z);
+      for (const item of backGifts) {
+        const depth = clamp((item.z + 1) / 2);
+        const scale = 0.78 + depth * 0.36;
+        drawGift(item.x, item.y, item.g, scale, baseAlpha, depth);
+      }
+
+      drawTrunk(cx, baseY, treeH, baseAlpha);
+
+      frontGifts.sort((a, b) => a.z - b.z);
+      for (const item of frontGifts) {
+        const depth = clamp((item.z + 1) / 2);
+        const scale = 0.78 + depth * 0.36;
+        drawGift(item.x, item.y, item.g, scale, baseAlpha, depth);
+      }
+
+      const drawList = [];
+
+      for (const l of leaves) {
+        const reveal = clamp((l.t - currentTopT) / fadeBand);
+        if (reveal <= 0) continue;
+        const a = l.angle + rot;
+        const x = cx + Math.sin(a) * l.rNorm * maxHalfW;
+        const z = Math.cos(a) * l.rNorm;
+        const y = topY + l.t * treeH + z * 16;
+        drawList.push({ type: 'leaf', x, y, z, reveal, item: l });
+      }
+
+      for (const lt of lights) {
+        const reveal = clamp((lt.t - currentTopT) / fadeBand);
+        if (reveal <= 0) continue;
+        const a = lt.angle + rot;
+        const x = cx + Math.sin(a) * lt.rNorm * maxHalfW;
+        const z = Math.cos(a) * lt.rNorm;
+        const y = topY + lt.t * treeH + z * 16;
+        drawList.push({ type: 'light', x, y, z, reveal, item: lt });
+      }
+
+      if (ribbonProgress > 0) {
+        for (const rp of ribbonPoints) {
+          if (rp.p > ribbonProgress) continue;
+          const a = rp.angle + rot;
+          const x = cx + Math.sin(a) * rp.rNorm * maxHalfW;
+          const z = Math.cos(a) * rp.rNorm;
+          const y = topY + rp.t * treeH + z * 16;
+          drawList.push({ type: 'ribbon', x, y, z, reveal: 1, item: rp });
+        }
+      }
+
+      drawList.sort((a, b) => a.z - b.z);
+
+      for (const node of drawList) {
+        const depth = clamp((node.z + 1) / 2);
+        const scale = 0.72 + depth * 0.42;
+
+        if (node.type === 'leaf') {
+          const l = node.item;
+          const shade = 0.48 + depth * 0.58;
+          ctx.save();
+          ctx.globalAlpha = easeOutCubic(node.reveal) * (0.62 + depth * 0.38);
+          ctx.fillStyle = `rgb(${Math.floor(l.r * shade)}, ${Math.floor(l.g * shade)}, ${Math.floor(l.b * shade)})`;
+          ctx.beginPath();
+          ctx.ellipse(node.x, node.y, l.size * 1.45 * scale, l.size * 0.75 * scale, 0, 0, TAU);
+          ctx.fill();
+          ctx.restore();
+        } else if (node.type === 'light') {
+          const lt = node.item;
+          const pulse = 0.5 + 0.5 * Math.sin(elapsed * lt.speed + lt.phase);
+          const r = lt.size * scale;
+          const glow = ctx.createRadialGradient(node.x, node.y, 0, node.x, node.y, r * 3.8);
+          glow.addColorStop(0, lt.color);
+          glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+
+          ctx.save();
+          ctx.globalAlpha = node.reveal * (0.35 + depth * 0.65) * (0.45 + 0.55 * pulse);
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(node.x, node.y, r * 3.8, 0, TAU);
+          ctx.fill();
+
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(node.x, node.y, r * 0.55, 0, TAU);
+          ctx.fill();
+          ctx.restore();
+        } else if (node.type === 'ribbon') {
+          const rp = node.item;
+          const w = rp.width * scale;
+          ctx.save();
+          ctx.globalAlpha = 0.42 + depth * 0.58;
+
+          ctx.fillStyle = 'rgba(255, 210, 120, 0.75)';
+          ctx.beginPath();
+          ctx.ellipse(node.x, node.y, w * 0.9, w * 0.52, 0, 0, TAU);
+          ctx.fill();
+
+          ctx.fillStyle = depth > 0.35 ? '#d62828' : '#7f161b';
+          ctx.beginPath();
+          ctx.ellipse(node.x, node.y, w * 0.74, w * 0.38, 0, 0, TAU);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      if (buildProgress < 1) {
+        const lineY = topY + currentTopT * treeH;
+        const lineW = maxHalfW * (currentTopT + 0.08);
+        const beamGlow = ctx.createRadialGradient(cx, lineY, 2, cx, lineY, lineW * 1.15);
+        beamGlow.addColorStop(0, 'rgba(255, 240, 170, 0.55)');
+        beamGlow.addColorStop(0.6, 'rgba(255, 200, 90, 0.18)');
+        beamGlow.addColorStop(1, 'rgba(255, 200, 90, 0)');
+        ctx.fillStyle = beamGlow;
+        ctx.fillRect(cx - lineW * 1.2, lineY - 26, lineW * 2.4, 52);
+
+        const beam = ctx.createLinearGradient(cx - lineW, lineY, cx + lineW, lineY);
+        beam.addColorStop(0, 'rgba(255, 220, 120, 0)');
+        beam.addColorStop(0.5, 'rgba(255, 245, 195, 0.95)');
+        beam.addColorStop(1, 'rgba(255, 220, 120, 0)');
+        ctx.fillStyle = beam;
+        ctx.fillRect(cx - lineW, lineY - 2, lineW * 2, 4);
+      }
+
+      // Texto "Feliz" à esquerda e "Natal" à direita (surge entre 1.5s e 3.5s)
+      const greetingProgress = clamp((elapsed - 1.5) / 2.0);
+      drawGreeting(cx, topY, treeH, maxHalfW, greetingProgress, elapsed);
+
+      const bowProgress = clamp((elapsed - 5.8) / 1.4);
+      drawBow(cx, topY + 2, treeH * 0.068, bowProgress);
+
+      // Assinatura "Edvan Palhano®" embaixo
+      const sigProgress = clamp((elapsed - 2.0) / 1.8);
+      drawSignature(cx, sigProgress);
+
+      drawSnow(dt, elapsed);
+
+      requestAnimationFrame(animate);
+    }
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
